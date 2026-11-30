@@ -5,14 +5,13 @@
 
 
 # The section below contains SSB specific ignores, not included in the Python-
-# and R-ignores from GitHub.
+# and R-ignores from GitHub. .parquet
 
 *.csv
 *.db
 *.feather
 *.gz
 *.orig
-*.parquet
 *.sas7bdat
 *.xls
 *.xlsx
