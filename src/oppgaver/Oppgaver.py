@@ -79,9 +79,57 @@ df.info()
 # %%
 df.describe()
 
+# %%
+# Sette opp logiske kontroller med pakken Pandera
+
+# %%
+# Oppgave 1-a: Kontroller at alle kommuner og variable er med i datasettet
+#
+# Som innledene sjekk blir ofte kontrollert at alle observasjoner og variable er kommet med.
+# Finn ut fra df.info hvor mange observasjoner og variable som datasettet skal inneholde.
+# Sett tallene inn i koden under og kjør kontrollen.     
+    
+
+# %%
+# Legger til innledene kontroller på antall observasjoner og antall variabler
+ant_kom=1
+ant_var=1
+
+class ReglerBrann_tot(pa.DataFrameModel):
+
+    @pa.dataframe_check 
+    def antall_kommuner(cls, df): 
+        return len(df) == ant_kom 
+        
+    @pa.dataframe_check 
+    def antall_variabler(cls, df): 
+        return df.shape[1] == ant_var
+    
+# Kjører kontrollene på datasettet
+
+try: 
+    validert_df = ReglerBrann_tot.validate(df, lazy=True) 
+    print("Alle kontroller bestått")
+
+except pa.errors.SchemaErrors as e:
+    feil = e.failure_cases
+    print(feil)
+    
 
 # %% [markdown]
-# # Sette opp logiske kontroller med pakken Pandera
+# ## Oppgave 1-b: Legg til en ny valideringsregel
+#
+# Utvid `ReglerBrann`  som ligger i neste celle med en kontroll for variabelen `brutto_drift_2025`.
+#
+# Kontrollen skal:
+#
+# 1. Sjekke at variabelen har riktig datatype.
+# 2. Sjekke at verdiene ligger innenfor et gyldig verdiområde.
+# 3. Velg en øvre grenseverdi som er så lav at minst noen kommuner får feil ved valideringen.
+#
+# Kjør deretter valideringen 
+#
+# **Tips:** Se på `describe()` for å undersøke nivået på variabelen før du setter grensene.
 
 # %%
 # Setter opp regler for hver variabel
@@ -89,8 +137,12 @@ class ReglerBrann(pa.DataFrameModel):
 
     kommunenr: Series[str] = Field(nullable=False, unique=True)
     boligbrann_2025: Series[int]=Field(nullable=False, ge=0, le=300 )
+    arsverk_2025: Series[float]=Field(nullable=False, ge=0, le=2.5 )
     piper_2025: Series[int]=Field(nullable=False)
-    brutto_drift_2025: Series[int]=Field(nullable=False, ge=0, le=800000 )
+
+    @pa.dataframe_check
+    def piper_ikke_faerre(cls, df):
+        return df["piper_feiet_2025"] <= df["piper_2025"]
 
 
 
@@ -107,20 +159,23 @@ except pa.errors.SchemaErrors as e:
 
  
 
+# %%
+# Ser på dataene som er feil
+
+feilindekser = feil["index"].unique()
+
+df.loc[feilindekser]
+
 # %% [markdown]
-# ## Oppgave 1: Legg til en ny valideringsregel
+# ## Oppgave 1-c: Analyser utslag av kontrollene
 #
-# Utvid `ReglerBrann` med en kontroll for variabelen `brutto_drift_2025`.
+# 1. Hvor mange observasjoner ble slått ut i en kontroll, hva er andelen?
+# 2. Hvor stor er andelen feil per variabel?
+# 3. Hvor stor er andelen feil per observasjon?
+# 4. Hvor stor er andelen feil per regel?
 #
-# Kontrollen skal:
+# **Tips:** Koden under kan kjøres
 #
-# 1. Sjekke at variabelen har riktig datatype.
-# 2. Sjekke at verdiene ligger innenfor et gyldig verdiområde.
-# 3. Velge et øvre grenseverdi som er så lav at minst noen kommuner får feil ved valideringen.
-#
-# Kjør deretter valideringen 
-#
-# **Tips:** Se på `describe()` for å undersøke nivået på variabelen før du setter grensene.
 
 # %%
 # Analyse av kontrollene
@@ -170,12 +225,21 @@ class ReglerBrann_tot(pa.DataFrameModel):
 
     @pa.dataframe_check 
     def antall_kommuner(cls, df): 
-        return len(df) == 365 
+        return len(df) == 357 
         
     @pa.dataframe_check 
     def antall_variabler(cls, df): 
         return df.shape[1] == 13
     
+# Kjører kontrollene på datasettet
+
+try: 
+    validert_df = ReglerBrann_tot.validate(df, lazy=True) 
+    print("Alle kontroller bestått")
+
+except pa.errors.SchemaErrors as e:
+    feil = e.failure_cases
+    print(feil)
     
     
   
@@ -183,32 +247,27 @@ class ReglerBrann_tot(pa.DataFrameModel):
 # %%
 # Kontroll opp mot kodelister og standarder som ligger i Klass
 # Vi bruke pakken ssb-klass-python til å hente kodelisten
-# kort form: gyldige_koder = get_classification(6).get_codes().data["code"].tolist()
+# kommunenummer er i klassifikasjon 131
 
 gyldige_kom = get_classification(131).get_codes().data["code"].tolist()
 
 
-class ReglerBedrift(pa.DataFrameModel): 
+class Regler_klass(pa.DataFrameModel): 
     kommunenr: Series[str] = Field( isin=gyldige_kom )
+# Kjører kontrollene på datasettet
 
+try: 
+    validert_df = Regler_klass.validate(df, lazy=True) 
+    print("Alle kontroller bestått")
+
+except pa.errors.SchemaErrors as e:
+    feil = e.failure_cases
+    print(feil)
 
 
 # %% [markdown]
-# # Selektiv editering - mistenkelige observasjoner
+# # Mistenkelige observasjoner
 
-
-# %% [markdown]
-# ## Les inn data
-
-# %%
-kirkedata_0 = pd.read_parquet("../../data/kirkedata_0.parquet")
-kirkedata = pd.read_parquet("../../data/kirkedata.parquet")
-
-# %%
-kirkedata_0.head()
-
-# %%
-kirkedata.head()
 
 # %% [markdown]
 # # Kvatilmetde
@@ -504,154 +563,8 @@ det.quartile_error(x_var = "konfirmanter", y_var = "personer15", pkl=2, pku=2)
 # %%
 
 # %% [markdown]
-# ## Hente data fra statistikkbanken
+# # Forslag til løsning på oppgave 1
+#
 
 # %%
-import requests
-
-url = "https://data.ssb.no/api/v0/no/table/12058"
-
-query = {
-    "query": [
-        {
-            "code": "ContentsCode",
-            "selection": {
-                "filter": "item",
-                "values": [
-                    "KOSboligbranner0000",
-                    "KOSutrykningerto0000",
-                    "KOSpiper0000",
-                    "KOSpiperfeiet0000",
-                    "KOSaarsverkialtp0000",
-                    "KOSBDUtot0000"
-                ]
-            }
-        },
-        {
-            "code": "Tid",
-            "selection": {
-                "filter": "item",
-                "values": ["2024", "2025"]
-            }
-        }
-    ],
-    "response": {
-        "format": "json-stat2"
-    }
-}
-
-
-
-# %%
-import requests
-import pandas as pd
-
-metadata = requests.get(
-    "https://data.ssb.no/api/v0/no/table/12058"
-).json()
-
-for var in metadata["variables"]:
-    if var["code"] == "KOKkommuneregion0000":
-
-        kommuneinfo = pd.DataFrame({
-            "kommunenr": var["values"],
-            "region": var["valueTexts"]
-        })
-
-kommuneinfo.head()
-
-# %%
-from pyjstat import pyjstat
-
-dataset = pyjstat.Dataset.read(r.text)
-df = dataset.write("dataframe")
-
-df.head()
-
-# %%
-df = df.merge(
-    kommuneinfo,
-    on="region",
-    how="left"
-)
-
-print(f"Antall rader: {len(df)}")
-
-# %%
-korte_navn = {
-    "Antall boligbranner (antall)": "boligbrann",
-    "Antall utrykninger  (antall)": "utrykning",
-    "Antall piper  (antall)": "piper",
-    "Antall piper feiet  (antall)": "piper_feiet",
-    "Årsverk i brann- og ulykkesvern per 1000 innbyggere (årsverk)": "arsverk",
-    "Brutto driftsutgifter til funksjon 338, 339, konsern (1000 kr)": "brutto_drift"
-}
-
-df["variabel_kort"] = df["statistikkvariabel"].map(korte_navn)
-
-df.head()
-
-# %%
-gyldige_kom = get_classification(131).get_codes().data["code"].tolist()
-df = df[df["kommunenr"].isin(gyldige_kom)]
-print(f"Antall rader: {len(df)}")
-
-
-# %%
-df_ny = df.drop(columns=["region", "statistikkvariabel"])
-df_ny.head()
-
-
-# %%
-df_bred = df.pivot_table(
-    index="kommunenr",
-    columns=["variabel_kort", "år"],
-    values="value",
-    aggfunc="first"
-)
-df_bred.head()
-
-# %%
-df_bred.columns = [
-    f"{variabel}_{aar}"
-    for variabel, aar in df_bred.columns
-]
-
-df_bred = df_bred.reset_index()
-
-df_bred.head()
-
-# %%
-brann = df_bred
-
-# %%
-brann.info()
-
-# %%
-kolonner = [
-    "boligbrann_2024",
-    "boligbrann_2025",
-    "brutto_drift_2024",
-    "brutto_drift_2025",
-    "piper_2024",
-    "piper_2025",
-    "piper_feiet_2024",
-    "piper_feiet_2025",
-    "utrykning_2024",
-    "utrykning_2025"
-]
-
-brann[kolonner] = brann[kolonner].astype("Int64")
-brann.info()
-
-# %%
-brann.head()
-
-
-# %%
-brann.to_parquet(
-    "../../data/brannvern_kommuner_2024_2025.parquet",
-    index=False
-)
-
-# %%
+# brutto_drift_2025: Series[int]=Field(nullable=False, ge=0, le=800000 )

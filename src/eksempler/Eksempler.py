@@ -136,7 +136,7 @@ plt.show()
 # %%
 # Legger til innledene kontroller på antall observasjoner og antall variabler
 
-class ReglerVann(pa.DataFrameModel):
+class ReglerVann_tot(pa.DataFrameModel):
 
     @pa.dataframe_check 
     def minst_125_observasjoner(cls, df): 
@@ -146,13 +146,20 @@ class ReglerVann(pa.DataFrameModel):
     def tre_variabler(cls, df): 
         return df.shape[1] == 3
     
-    id: Series[int] = Field(nullable=False, unique=True)
-    
-    forbruk_vann: Series[float]=Field(nullable=False, ge=0, le=1000 )
-    
-    alder_anlegg: Series[float]=Field(nullable=False)
+   
     
   
+
+# %%
+# Kjører kontrollene
+try: 
+    validert_df = ReglerVann_tot.validate(df, lazy=True) 
+    print("Alle kontroller bestått")
+
+
+except pa.errors.SchemaErrors as e:
+    feil = e.failure_cases
+    print(feil)
 
 # %%
 # Kontroll opp mot kodelister og standarder som ligger i Klass
@@ -170,7 +177,7 @@ class ReglerBedrift(pa.DataFrameModel):
 
 
 # %% [markdown]
-# # Selektiv editering - mistenkelige observasjoner
+# # Mistenkelige observasjoner
 
 
 # %% [markdown]
@@ -292,7 +299,7 @@ print(outliere)
 
 
 # %% [markdown]
-# # Selektiv editering - innflytelse på statistikken
+# # Innflytelse på statistikken
 
 # %%
 # Størrelse - observasjons andel av totalen
@@ -300,7 +307,9 @@ print(outliere)
 kirkedata["andel_av_total"] = ( kirkedata["konfirmanter"] / kirkedata["konfirmanter"].sum() )
 
 # ser på de 5 som har størst betydning for totalen
-print( kirkedata.sort_values( "andel_av_total", ascending=False ) .head(5) )
+print( kirkedata.sort_values( "andel_av_total", ascending=False ) 
+    .loc[:, ["region", "konfirmanter"]] 
+    .head(5) )
 
 # %%
 # Endring - bidrag til endring.
@@ -315,8 +324,12 @@ kirkedata["bidrag"] = ( kirkedata["endring"] / total_endring )
 kirkedata["abs_bidrag"] = ( kirkedata["bidrag"] .abs() )
 pros_endring= total_endring*100/(kirkedata["konfirmanter_1"].sum())
 
-print(pros_endring)
-print( kirkedata.sort_values( "abs_bidrag", ascending=False ) .head(10) )
+
+print(f"Prosentvis endring: {pros_endring:.1f} %")
+print( kirkedata.sort_values( "abs_bidrag", ascending=False ) 
+       .loc[:, ["region", "konfirmanter","endring","bidrag","abs_bidrag"]]
+       .head(10) 
+     )
 
 
 # %%
@@ -370,6 +383,56 @@ outliere = kirkedata[ kirkedata["outlier_if"] ]
 
 print( outliere[ [ "name", "personer15", "konfirmanter","anomaly_score" , "kostragr"] ] )
 
+
+# %%
+# Importerer Isolation Forest-algoritmen fra scikit-learn.
+# Algoritmen brukes til å finne observasjoner som skiller seg ut fra resten av datasettet (outliere).
+
+from sklearn.ensemble import IsolationForest
+
+X = kirkedata[["personer15", "konfirmanter"]]
+
+# contamination=0.02 Vi antar at omtrent 2 prosent av observasjonene er outliere.
+# random_state=42: Setter startverdien til den tilfeldige tallgeneratoren slik at
+
+modell = IsolationForest(
+    contamination=0.02,
+    random_state=42
+)
+
+# Trener modellen på datasettet.
+
+modell.fit(X)
+
+# Predikerer om hver observasjon er normal eller en outlier.
+# Resultatet blir: 1  = normal observasjon, -1  = outlier
+kirkedata["iforest"] = modell.predict(X)
+
+# Lager en logisk variabel som er True for outliere og False ellers.
+kirkedata["outlier_if"] = kirkedata["iforest"] == -1
+
+# Beregner en anomaliescore for hver observasjon.
+
+kirkedata["anomaly_score"] = modell.score_samples(X)
+
+# Beholder bare observasjonene som er klassifisert som outliere.
+outliere = kirkedata[kirkedata["outlier_if"]]
+
+# Skriver ut relevante variabler for de identifiserte outlierne:
+
+print(
+    outliere
+     .sort_values("anomaly_score")   
+        [
+        [
+            "name",
+            "personer15",
+            "konfirmanter",
+            "anomaly_score",
+            "kostragr"
+        ]
+    ]
+)
 
 # %%
 # Local Outlier Factor
@@ -478,156 +541,5 @@ det.quartile_error(x_var = "konfirmanter", y_var = "personer15", pkl=2, pku=2)
 
 
 # %%
-
-# %% [markdown]
-# ## Hente data fra statistikkbanken
-
-# %%
-import requests
-
-url = "https://data.ssb.no/api/v0/no/table/12058"
-
-query = {
-    "query": [
-        {
-            "code": "ContentsCode",
-            "selection": {
-                "filter": "item",
-                "values": [
-                    "KOSboligbranner0000",
-                    "KOSutrykningerto0000",
-                    "KOSpiper0000",
-                    "KOSpiperfeiet0000",
-                    "KOSaarsverkialtp0000",
-                    "KOSBDUtot0000"
-                ]
-            }
-        },
-        {
-            "code": "Tid",
-            "selection": {
-                "filter": "item",
-                "values": ["2024", "2025"]
-            }
-        }
-    ],
-    "response": {
-        "format": "json-stat2"
-    }
-}
-
-
-
-# %%
-import requests
-import pandas as pd
-
-metadata = requests.get(
-    "https://data.ssb.no/api/v0/no/table/12058"
-).json()
-
-for var in metadata["variables"]:
-    if var["code"] == "KOKkommuneregion0000":
-
-        kommuneinfo = pd.DataFrame({
-            "kommunenr": var["values"],
-            "region": var["valueTexts"]
-        })
-
-kommuneinfo.head()
-
-# %%
-from pyjstat import pyjstat
-r = requests.post(url, json=query)
-dataset = pyjstat.Dataset.read(r.text)
-df = dataset.write("dataframe")
-
-df.head()
-
-# %%
-df = df.merge(
-    kommuneinfo,
-    on="region",
-    how="left"
-)
-
-print(f"Antall rader: {len(df)}")
-
-# %%
-korte_navn = {
-    "Antall boligbranner (antall)": "boligbrann",
-    "Antall utrykninger  (antall)": "utrykning",
-    "Antall piper  (antall)": "piper",
-    "Antall piper feiet  (antall)": "piper_feiet",
-    "Årsverk i brann- og ulykkesvern per 1000 innbyggere (årsverk)": "arsverk",
-    "Brutto driftsutgifter til funksjon 338, 339, konsern (1000 kr)": "brutto_drift"
-}
-
-df["variabel_kort"] = df["statistikkvariabel"].map(korte_navn)
-
-df.head()
-
-# %%
-gyldige_kom = get_classification(131).get_codes().data["code"].tolist()
-df = df[df["kommunenr"].isin(gyldige_kom)]
-print(f"Antall rader: {len(df)}")
-
-
-# %%
-df_ny = df.drop(columns=["region", "statistikkvariabel"])
-df_ny.head()
-
-
-# %%
-df_bred = df.pivot_table(
-    index="kommunenr",
-    columns=["variabel_kort", "år"],
-    values="value",
-    aggfunc="first"
-)
-df_bred.head()
-
-# %%
-df_bred.columns = [
-    f"{variabel}_{aar}"
-    for variabel, aar in df_bred.columns
-]
-
-df_bred = df_bred.reset_index()
-
-df_bred.head()
-
-# %%
-brann = df_bred
-
-# %%
-brann.info()
-
-# %%
-kolonner = [
-    "boligbrann_2024",
-    "boligbrann_2025",
-    "brutto_drift_2024",
-    "brutto_drift_2025",
-    "piper_2024",
-    "piper_2025",
-    "piper_feiet_2024",
-    "piper_feiet_2025",
-    "utrykning_2024",
-    "utrykning_2025"
-]
-
-brann[kolonner] = brann[kolonner].astype("Int64")
-brann.info()
-
-# %%
-brann.head()
-
-
-# %%
-brann.to_parquet(
-    "../../data/brannvern_kommuner_2024_2025.parquet",
-    index=False
-)
 
 # %%
