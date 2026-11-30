@@ -538,7 +538,7 @@ kommuneinfo.head()
 
 # %%
 from pyjstat import pyjstat
-
+r = requests.post(url, json=query)
 dataset = pyjstat.Dataset.read(r.text)
 df = dataset.write("dataframe")
 
