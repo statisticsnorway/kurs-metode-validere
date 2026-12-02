@@ -97,6 +97,8 @@ df.describe()
 
 # %%
 # Legger til innledene kontroller på antall observasjoner og antall variabler
+
+# Sett inn antall kommuner i datasettet og antall variabler
 ant_kom=1
 ant_var=1
 
@@ -193,6 +195,7 @@ df.loc[feilindekser]
 #
 # 4. Hvor mange feil per regel?
 #
+# Refleksjon
 # 5. Er det noen regler/kontroller du vil ha endret etter denne analysen?
 #
 
@@ -221,7 +224,11 @@ print(
 
 # %%
 regelbrudd_per_obs = (
-    regelbrudd_per_obs
+    feil[["index", "check"]]
+    .drop_duplicates()
+    .groupby("index")
+    .size()
+    .reset_index(name="antall_regelbrudd")
     .merge(
         df[["kommunenr"]],
         left_on="index",
@@ -234,6 +241,7 @@ regelbrudd_per_obs = (
 )
 
 print(regelbrudd_per_obs)
+
 
 # %%
 feil_per_regel = (
@@ -281,11 +289,29 @@ print(feil_per_regel)
 # %%
 det = Detect(df, id_nr = "kommunenr")
 resultat = det.quartile_error(x_var = "arsverk_2025", y_var = "boligbrann_2025", pkl=2, pku=2)
-resultat.head()
+
 
 # %%
-outliere = resultat[resultat["flag_quartile"] == 1 ] 
-outliere.head(20)
+resultat[
+    resultat["flag_quartile"]==1
+][
+    [
+    
+        "kommunenr",
+        "lower_limit",
+        "upper_limit",
+        "flag_quartile",
+        "ranking",
+        "ratio",
+        "arsverk_2024",
+        "arsverk_2025",
+        "boligbrann_2024",
+        "boligbrann_2025"
+    ]
+].sort_values(
+    "ranking",
+    ascending=False
+)
 
 # %%
 # Lager figur over kvartilmetoden
@@ -349,9 +375,10 @@ ax.axhline( upper, color="red", linestyle="--", linewidth=2, label=f"Øvre grens
 
 # %%
 resultat_HB = det.hb(y_var = ["brutto_drift_2025", "brutto_drift_2024"], pc = 8, pu = 0.75, pa = 0.05)
-resultat_HB.head()
+#resultat_HB.head()
 
 # %%
+# Lager figur
 resultat_HB_sort = ( resultat_HB .sort_values("brutto_drift_2024") )
 
 fig, ax = plt.subplots(figsize=(8, 6))
@@ -361,12 +388,22 @@ ax.set_xlabel("brutto_drift_2024")
 ax.set_ylabel("Ratio")
 ax.plot(resultat_HB_sort["brutto_drift_2024"], resultat_HB_sort["lower_limit"], color="red", linewidth=1, label="Nedre grense" )
 ax.plot(resultat_HB_sort["brutto_drift_2024"], resultat_HB_sort["upper_limit"], color="red", linewidth=1, label="Øvre grense" )
-# ax.fill_between( resultat_HB_sort["konfirmanter"], resultat_HB_sort["lower_limit"], resultat_HB_sort["upper_limit"], color="lightgrey", alpha=0.3 )
 plt.show()
 
 
 # %%
-outliere = resultat_HB[resultat_HB["flag_hb"] == 1 ] 
+outliere = (
+    resultat_HB
+    .loc[
+        resultat_HB["flag_hb"] == 1,
+        [
+            "kommunenr",
+            "brutto_drift_2024",
+            "brutto_drift_2025"
+        ]
+    ]
+)
+
 outliere.head(20)
 
 # %%
@@ -459,11 +496,10 @@ df["outlier"] = (
     df["abs_std_residual"] > grense
 )
 
-# Vis observasjonene som er identifisert som outliere
-outliere = df[df["outlier"]]
-
-print(
-    outliere[
+outliere = (
+    df
+    .loc[
+        df["outlier"],
         [
             "kommunenr",
             "arsverk_2024",
@@ -473,7 +509,14 @@ print(
             "std_residual"
         ]
     ]
+    .sort_values(
+        "std_residual",
+        key=abs,
+        ascending=False
+    )
 )
+
+print(outliere.head(20))
 
 # %%
 # Lager figur
@@ -593,11 +636,6 @@ plt.show()
 # 1. Hvilken kommune har flest branner i Norge?
 # 2. Hvor stor andel av landets brannen er det?
 
-
-# %%
-df["andel_av_total"] = (
-    df["boligbrann_2025"] / df["boligbrann_2025"].sum()
-)
 
 # %%
 # Beregner kommunens andel av totalt antall branner
@@ -775,139 +813,99 @@ plt.grid(alpha=0.3)
 
 plt.show()
 
-# %% [markdown]
-# # Maskinlæring for å finne outliere
+# %%
+# Oppgave 4-a: Maskinlæring for å finne outliere
 
 # %%
-# Isolation forest
+# --------------------------------------------------
+# Isolation Forest
+#
+# Metoden forsøker å isolere observasjoner ved hjelp av mange tilfeldige beslutningstrær.
+#
+# Observasjoner som raskt kan isoleres anses som mer avvikende enn resten av datasettet.
+# 1. Kjør isolation forest med koden under og vurder resultatet
+#
+# Refleksjon:
+# 2. Isolation Forest flagger flere store kommuner. Hvorfor kan dette skje?
+#
+# 3. Hvordan tror du resultatet ville endret seg dersom du brukterelative størrelser (for eksempel per innbygger) 
+# i stedet for absolutte tall?
 
 from sklearn.ensemble import IsolationForest
 
-X = kirkedata[ [ "personer15", "konfirmanter" ] ]
+variabler = [
+    "arsverk_2024",
+    "arsverk_2025",
+    "boligbrann_2024",
+    "boligbrann_2025",
+    "brutto_drift_2024",
+    "brutto_drift_2025",
+    "piper_2024",
+    "piper_2025",
+    "piper_feiet_2024",
+    "piper_feiet_2025",
+    "utrykning_2024",
+    "utrykning_2025"
+]
 
-modell = IsolationForest( contamination=0.02, random_state=42 )
-# contamination=0.02 omtrent 2 % av observasjonene forventes å være outliere.
+X = df[variabler]
+
+modell = IsolationForest(
+    contamination=0.02,
+    random_state=42
+)
+
+# contamination=0.02 betyr at omtrent 2 prosent
+# av observasjonene forventes å være outliere.
 
 modell.fit(X)
-kirkedata["iforest"] = ( modell.predict(X) )
-kirkedata["outlier_if"] = ( kirkedata["iforest"] == -1 )
-kirkedata["anomaly_score"] = ( modell.score_samples(X) )
-outliere = kirkedata[ kirkedata["outlier_if"] ] 
 
-print( outliere[ [ "name", "personer15", "konfirmanter","anomaly_score" , "kostragr"] ] )
+df["iforest"] = modell.predict(X)
 
-
-# %%
-# Local Outlier Factor
-from sklearn.neighbors import LocalOutlierFactor
-
-X = kirkedata_0[ [ "personer15", "konfirmanter" ] ]
-lof = LocalOutlierFactor( n_neighbors=20,contamination=0.02)
-kirkedata_0["lof"] = lof.fit_predict(X)
-kirkedata_0["outlier_lof"] = ( kirkedata_0["lof"] == -1 )
-
-outliere = kirkedata_0[ kirkedata_0["outlier_lof"] ] 
-
-print( outliere[ [ "name", "personer15", "konfirmanter", "kostragr"] ] )
-
-
-# %%
-# Random forest
-
-
-# %% [markdown]
-# ### Eksempel på tusenfeil
-
-# %%
-print(thousand_result["flag_thousand_1"].dtype)
-
-# %%
-det = Detect(kirkedata_0, id_nr = "region")
-thousand_result = det.thousand_error(y_var = ["konfirmanter", "konfirmanter_1"], lower_bound=-0.5, upper_bound=0.5)
-diff = thousand_result["konfirmanter"] - thousand_result["konfirmanter_1"]
-thousand_result["diffLog10"] = (np.sign(diff) * np.log10(np.abs(diff) + 1))
-
-
-# %%
-outliere = thousand_result[ thousand_result["flag_thousand_1"] == 1 ] 
-print(outliere)
-
-# %%
-avvik = thousand_result[ (thousand_result["diffLog10"] < -1) | (thousand_result["diffLog10"] > 1) ]
-avvik.head()
-
-# %%
-thousand_result.head()
-
-# %%
-fig, ax = plt.subplots(figsize=(8, 6))
-# scatter = ax.scatter( thousand_result["konfirmanter"], thousand_result["diffLog10"] )
-ax.scatter( thousand_result.loc[ thousand_result["flag_thousand_1"] == 0.0, "konfirmanter" ], 
-            thousand_result.loc[ thousand_result["flag_thousand_1"] == 0.0, "diffLog10" ], 
-            color="steelblue", label="Ikke outlier" )
-
-ax.scatter( thousand_result.loc[ thousand_result["flag_thousand_1"] == 1.0, "konfirmanter" ], 
-            thousand_result.loc[ thousand_result["flag_thousand_1"] == 1.0, "diffLog10" ], 
-            color="red", label="Outlier" )
-
-ax.set_title("Tusenfeil")
-
-ax.set_xlabel("Konfirmanter")
-
-ax.set_ylabel("logaritmen til differansen")
-
-
-
-# %%
-# Add upper limit line
-fig.add_trace(
-    go.Scatter(
-        x=thousand_result["konfirmanter"],
-        y=thousand_result["upperLimit"],
-        mode="lines",
-        name="Øvre grense"
-    )
+df["outlier_if"] = (
+    df["iforest"] == -1
 )
 
-# Add lower limit line
-fig.add_trace(
-    go.Scatter(
-        x=thousand_result["konfirmanter"],
-        y=thousand_result["lowerLimit"],
-        mode="lines",
-        name="Nedre grense"
-    )
+df["anomaly_score"] = (
+    modell.score_samples(X)
+)
+
+# De mest avvikende observasjonene får de laveste scorene
+print(
+    df.sort_values("anomaly_score")
+      .head(10)
+      [
+          [
+              "kommunenr",
+              "anomaly_score",
+              "arsverk_2025",
+              "boligbrann_2025",
+              "brutto_drift_2025"
+          ]
+      ]
 )
 
 
+# %%
+# Figur for vurdering av isolation forrest
+
+plt.figure(figsize=(8, 6))
+
+plt.scatter(
+    df["brutto_drift_2025"],
+    -df["anomaly_score"],
+    alpha=0.6
+)
+
+plt.xlabel("Brutto driftsutgifter 2025")
+plt.ylabel("Mistenkelighet (- anomaly_score)")
+plt.title("Isolation Forest: størrelse og mistenkelighet")
+
+plt.show()
 
 # %%
+# Forslag til løsning på oppgave 1
 
-# %%
-det.thousand_error(y_var = ["konfirmanter", "konfirmanter_1"], lower_bound=-0.5, upper_bound=0.5, output_scope = "outliers")
-
-# %%
-
-# %% [markdown]
-# ### Eksempel på HB-metoden
-
-# %%
-det.hb(y_var = ["konfirmanter", "konfirmanter_1"], pc = 8, pu = 0.75, pa = 0.05)
-
-# %%
-
-# %% [markdown]
-# ## Eksempel på kvartile-metoden
-
-# %%
-det.quartile_error(x_var = "konfirmanter", y_var = "personer15", pkl=2, pku=2)
-
-
-# %%
-
-# %% [markdown]
-# # Forslag til løsning på oppgave 1
-#
 
 # %%
 # brutto_drift_2025: Series[int]=Field(nullable=False, ge=0, le=800000 )
