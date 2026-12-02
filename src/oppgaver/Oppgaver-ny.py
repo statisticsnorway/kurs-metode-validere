@@ -904,6 +904,168 @@ plt.title("Isolation Forest: størrelse og mistenkelighet")
 plt.show()
 
 # %%
+# Oppgave 4-b: LightGBM
+#
+# 1. Simuler feil i 5 % av observasjonene.
+#
+# 2. Del datasettet i trenings- og testdata.
+#
+# 3. Tren en LightGBM-modell til å identifisere feil.
+#
+# 4. Evaluer modellen ved hjelp av:
+#    - confusion matrix
+#    - precision
+#    - recall
+#
+# 5. Hvilke variabler bidrar mest til å identifisere feil?
+#
+# Refleksjon:
+# Ville metoden fungert like godt dersom feilene var
+# mindre ekstreme enn de som ble simulert?
+
+# %%
+from sklearn.model_selection import train_test_split
+
+# Kopi av datasettet
+ml_data = df.copy()
+
+# Gjør alle numeriske variabler om til float for å unngå problemer i simulering og modellering
+numeriske_kolonner = ml_data.select_dtypes(
+    include=["number"]
+).columns
+
+ml_data[numeriske_kolonner] = (
+    ml_data[numeriske_kolonner]
+    .astype(float)
+)
+# ----------------------------
+# Simuler feil
+# ----------------------------
+
+np.random.seed(42)
+
+andel_feil = 0.15
+
+n_feil = int(len(ml_data) * andel_feil)
+
+feil_indeks = np.random.choice(
+    ml_data.index,
+    size=n_feil,
+    replace=False
+)
+
+# Label
+ml_data["outlier"] = 0
+ml_data.loc[feil_indeks, "outlier"] = 1
+
+# Legg inn feil
+ml_data.loc[feil_indeks, "brutto_drift_2025"] *= (
+    np.random.uniform(1.5, 1.9, size=n_feil)
+)
+
+# Featur enginer
+ml_data["drift_endring"] = (
+    ml_data["brutto_drift_2025"]
+    / ml_data["brutto_drift_2024"]
+)
+
+ml_data["drift_diff"] = (
+    ml_data["brutto_drift_2025"]
+    - ml_data["brutto_drift_2024"]
+)
+
+
+# ----------------------------
+# Forklaringsvariabler
+# ----------------------------
+
+X = ml_data[
+    [
+        "arsverk_2024",
+        "arsverk_2025",
+        "boligbrann_2024",
+        "boligbrann_2025",
+        "brutto_drift_2024",
+        "brutto_drift_2025",
+        "piper_2024",
+        "piper_2025",
+        "piper_feiet_2024",
+        "piper_feiet_2025",
+        "utrykning_2024",
+        "utrykning_2025",
+        "drift_endring",
+        "drift_diff"
+    ]
+]
+
+
+
+y = ml_data["outlier"]
+
+
+
+# ----------------------------
+# Trenings- og testdata
+# ----------------------------
+# Deler dataene i trenings- og testdata.
+#
+# 70 % brukes til å lære opp modellen. 30 % holdes tilbake for å evaluere modellen.
+# stratify=y sørger for at begge datasettene får omtrent samme andel feilobservasjoner.
+# random_state=42 gir reproducerbare resultater.
+#
+X_train, X_test, y_train, y_test = train_test_split(
+    X,
+    y,
+    test_size=0.3,
+    random_state=42,
+    stratify=y
+)
+
+# %%
+from lightgbm import LGBMClassifier
+
+modell = LGBMClassifier(
+    n_estimators=100,
+    learning_rate=0.05,
+    random_state=42
+)
+
+modell.fit(X_train, y_train)
+
+# %%
+y_pred = modell.predict(X_test)
+y_prob = modell.predict_proba(X_test)[:, 1]
+
+# %%
+from sklearn.metrics import (
+    confusion_matrix,
+    classification_report
+)
+
+print(confusion_matrix(y_test, y_pred))
+
+print(classification_report(y_test, y_pred))
+
+# %%
+
+
+importance = pd.DataFrame(
+    {
+        "variabel": X.columns,
+        "importance": modell.feature_importances_
+    }
+)
+
+print(
+    importance.sort_values(
+        "importance",
+        ascending=False
+    )
+)
+
+# %%
+
+# %%
 # Forslag til løsning på oppgave 1
 
 
